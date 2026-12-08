@@ -13,54 +13,92 @@
     body { font-family: -apple-system, sans-serif; background: #0f172a; color: #f8fafc; padding: 20px 16px; max-width: 540px; margin: auto; }
     h1 { color: #38bdf8; font-size: 1.35rem; text-align: center; }
     textarea, select, button { width: 100%; border-radius: 12px; font-size: 16px; margin-bottom: 12px; }
-    textarea { height: 190px; background: #1e293b; color: #fff; border: 1px solid #334155; padding: 12px; }
+    textarea { height: 180px; background: #1e293b; color: #fff; border: 1px solid #334155; padding: 12px; }
     select { background: #1e293b; color: #fff; border: 1px solid #334155; padding: 12px; }
     button { background: #38bdf8; color: #0f172a; font-weight: 700; border: none; padding: 14px; cursor: pointer; }
-    .stop { background: #ef4444; color: #fff; }
+    button:disabled { opacity: 0.5; }
+    .box { display: none; background: #1e293b; padding: 14px; border-radius: 12px; border: 1px solid #334155; margin-top: 10px; }
+    audio { width: 100%; margin-bottom: 10px; }
+    .download { background: #22c55e; color: #0f172a; margin-bottom: 0; }
   </style>
 </head>
 <body>
   <h1>🎙️ Studio Narration</h1>
   <textarea id="text" placeholder="Écris ou colle ton texte narratif ici..."></textarea>
-  <select id="voice"></select>
-  <select id="rate">
-    <option value="1">Vitesse normale (1.0x)</option>
-    <option value="0.9">Plus lent (0.9x)</option>
-    <option value="1.1">Plus rapide (1.1x)</option>
+
+  <select id="voice">
+    <option value="fr-FR-VivienneMultilingualNeural">🇫🇷 Vivienne (Femme - Naturelle)</option>
+    <option value="fr-FR-RemyMultilingualNeural">🇫🇷 Rémy (Homme - Narrateur)</option>
+    <option value="fr-FR-DeniseNeural">🇫🇷 Denise (Femme - Douce)</option>
+    <option value="fr-FR-HenriNeural">🇫🇷 Henri (Homme - Posé)</option>
+    <option value="en-US-AvaMultilingualNeural">🇺🇸 Ava (Anglais - Naturelle)</option>
+    <option value="en-US-AndrewMultilingualNeural">🇺🇸 Andrew (Anglais - Narrateur)</option>
   </select>
-  <button onclick="speak()">Lire la narration</button>
-  <button class="stop" onclick="stopSpeak()">Arrêter</button>
+
+  <select id="rate">
+    <option value="+0%">Vitesse normale (1.0x)</option>
+    <option value="-10%">Plus lent (0.9x)</option>
+    <option value="+10%">Plus rapide (1.1x)</option>
+  </select>
+
+  <button id="genBtn" onclick="generateMp3()">Générer l'audio MP3</button>
+
+  <div class="box" id="audioBox">
+    <audio id="player" controls playsinline></audio>
+    <button class="download" onclick="saveMp3()">⬇️ Télécharger / Partager le MP3</button>
+  </div>
 
   <script>
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
-    const voiceSelect = document.getElementById("voice");
+    let mp3Blob = null;
 
-    function loadVoices() {
-      const voices = speechSynthesis.getVoices();
-      voiceSelect.innerHTML = "";
-      voices.forEach((v, i) => {
-        const opt = document.createElement("option");
-        opt.value = i;
-        opt.textContent = `${v.lang} — ${v.name}`;
-        voiceSelect.appendChild(opt);
-      });
+    async function generateMp3() {
+      const text = document.getElementById("text").value.trim();
+      if (!text) return alert("Colle d'abord un texte.");
+
+      const btn = document.getElementById("genBtn");
+      btn.disabled = true;
+      btn.textContent = "Génération en cours...";
+
+      try {
+        const res = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text,
+            voice: document.getElementById("voice").value,
+            rate: document.getElementById("rate").value
+          })
+        });
+
+        if (!res.ok) throw new Error("Échec de génération");
+        mp3Blob = await res.blob();
+        const url = URL.createObjectURL(mp3Blob);
+        const player = document.getElementById("player");
+        player.src = url;
+        document.getElementById("audioBox").style.display = "block";
+        player.play().catch(() => {});
+      } catch (e) {
+        alert("La génération MP3 via le serveur a échoué. On peut aussi utiliser une autre source vocale.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Générer l'audio MP3";
+      }
     }
-    loadVoices();
-    speechSynthesis.onvoiceschanged = loadVoices;
 
-    function speak() {
-      const txt = document.getElementById("text").value.trim();
-      if (!txt) return;
-      speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(txt);
-      const voices = speechSynthesis.getVoices();
-      if (voices[voiceSelect.value]) utter.voice = voices[voiceSelect.value];
-      utter.rate = parseFloat(document.getElementById("rate").value);
-      speechSynthesis.speak(utter);
-    }
-
-    function stopSpeak() {
-      speechSynthesis.cancel();
+    async function saveMp3() {
+      if (!mp3Blob) return;
+      const file = new File([mp3Blob], "narration.mp3", { type: "audio/mpeg" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: "Narration" });
+          return;
+        } catch (_) {}
+      }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(mp3Blob);
+      a.download = "narration.mp3";
+      a.click();
     }
   </script>
 </body>
