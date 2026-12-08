@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Studio Narration</title>
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Narration" />
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, sans-serif; background: #0f172a; color: #f8fafc; padding: 20px 16px; max-width: 540px; margin: auto; }
+    h1 { color: #38bdf8; font-size: 1.35rem; text-align: center; }
+    textarea, select, button { width: 100%; border-radius: 12px; font-size: 16px; margin-bottom: 12px; }
+    textarea { height: 190px; background: #1e293b; color: #fff; border: 1px solid #334155; padding: 12px; }
+    select { background: #1e293b; color: #fff; border: 1px solid #334155; padding: 12px; }
+    button { background: #38bdf8; color: #0f172a; font-weight: 700; border: none; padding: 14px; cursor: pointer; }
+    .stop { background: #ef4444; color: #fff; }
+  </style>
+</head>
+<body>
+  <h1>🎙️ Studio Narration</h1>
+  <textarea id="text" placeholder="Écris ou colle ton texte narratif ici..."></textarea>
+  <select id="voice"></select>
+  <select id="rate">
+    <option value="1">Vitesse normale (1.0x)</option>
+    <option value="0.9">Plus lent (0.9x)</option>
+    <option value="1.1">Plus rapide (1.1x)</option>
+  </select>
+  <button onclick="speak()">Lire la narration</button>
+  <button class="stop" onclick="stopSpeak()">Arrêter</button>
+
+  <script>
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+    const voiceSelect = document.getElementById("voice");
+
+    function loadVoices() {
+      const voices = speechSynthesis.getVoices();
+      voiceSelect.innerHTML = "";
+      voices.forEach((v, i) => {
+        const opt = document.createElement("option");
+        opt.value = i;
+        opt.textContent = `${v.lang} — ${v.name}`;
+        voiceSelect.appendChild(opt);
+      });
+    }
+    loadVoices();
+    speechSynthesis.onvoiceschanged = loadVoices;
+
+    function speak() {
+      const txt = document.getElementById("text").value.trim();
+      if (!txt) return;
+      speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(txt);
+      const voices = speechSynthesis.getVoices();
+      if (voices[voiceSelect.value]) utter.voice = voices[voiceSelect.value];
+      utter.rate = parseFloat(document.getElementById("rate").value);
+      speechSynthesis.speak(utter);
+    }
+
+    function stopSpeak() {
+      speechSynthesis.cancel();
+    }
+  </script>
+</body>
+</html>
