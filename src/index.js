@@ -4,7 +4,7 @@ export default {
 
     if (url.pathname === "/api/tts" && request.method === "POST") {
       try {
-        const { text, voice = "fr-FR-VivienneMultilingualNeural", rate = "+0%" } = await request.json();
+        const { text, model = "aura-2-agathe-fr" } = await request.json();
         if (!text || !text.trim()) {
           return new Response(JSON.stringify({ error: "Texte manquant" }), {
             status: 400,
@@ -12,29 +12,27 @@ export default {
           });
         }
 
-        // Utilise un endpoint Edge TTS / relais compatible ou renvoie un message clair si bloqué
-        const endpoint = `https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=6A5AA1D4EAFF4E9FB37E23D68491D6F4&format=audio-24khz-48kbitrate-mono-mp3`;
-        const reqId = crypto.randomUUID().replace(/-/g, "");
-        const ssml = `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='fr-FR'><voice name='${voice}'><prosody rate='${rate}'>${escapeXml(text.slice(0, 3000))}</prosody></voice></speak>`;
+        const apiKey = env.DEEPGRAM_API_KEY || "TA_CLE_API_DEEPGRAM";
+        const dgUrl = `https://api.deepgram.com/v1/speak?model=${encodeURIComponent(model)}&encoding=mp3`;
 
-        const wsRes = await fetch(endpoint, {
+        const dgRes = await fetch(dgUrl, {
           method: "POST",
           headers: {
-            "Content-Type": "application/ssml+xml",
-            "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3",
-            "User-Agent": "Mozilla/5.0"
+            "Authorization": `Token ${apiKey}`,
+            "Content-Type": "application/json"
           },
-          body: ssml
+          body: JSON.stringify({ text: text.slice(0, 2000) })
         });
 
-        if (!wsRes.ok) {
-          return new Response(JSON.stringify({ error: "Moteur neuronal indisponible" }), {
-            status: 502,
+        if (!dgRes.ok) {
+          const errText = await dgRes.text();
+          return new Response(JSON.stringify({ error: errText }), {
+            status: dgRes.status,
             headers: { "Content-Type": "application/json" }
           });
         }
 
-        const audioBuffer = await wsRes.arrayBuffer();
+        const audioBuffer = await dgRes.arrayBuffer();
         return new Response(audioBuffer, {
           status: 200,
           headers: {
@@ -53,12 +51,3 @@ export default {
     return env.ASSETS.fetch(request);
   }
 };
-
-function escapeXml(str) {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
