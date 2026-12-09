@@ -5,35 +5,59 @@ export default {
     if (url.pathname === "/api/tts" && request.method === "POST") {
       try {
         const { text, model = "aura-2-agathe-fr" } = await request.json();
-        if (!text || !text.trim()) {
+        const cleanText = (text || "").trim();
+
+        if (!cleanText) {
           return new Response(JSON.stringify({ error: "Texte manquant" }), {
             status: 400,
             headers: { "Content-Type": "application/json" }
           });
         }
 
-        const apiKey = env.DEEPGRAM_API_KEY || "TA_CLE_API_DEEPGRAM";
-        const dgUrl = `https://api.deepgram.com/v1/speak?model=${encodeURIComponent(model)}&encoding=mp3`;
-
-        const dgRes = await fetch(dgUrl, {
-          method: "POST",
-          headers: {
-            "Authorization": `Token ${apiKey}`,
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({ text: text.slice(0, 2000) })
-        });
-
-        if (!dgRes.ok) {
-          const errText = await dgRes.text();
-          return new Response(JSON.stringify({ error: errText }), {
-            status: dgRes.status,
+        if (cleanText.length > 30000) {
+          return new Response(JSON.stringify({ error: "Maximum 30 000 caractères autorisés." }), {
+            status: 400,
             headers: { "Content-Type": "application/json" }
           });
         }
 
-        const audioBuffer = await dgRes.arrayBuffer();
-        return new Response(audioBuffer, {
+        const apiKey = env.DEEPGRAM_API_KEY;
+        if (!apiKey) {
+          return new Response(JSON.stringify({ error: "Secret DEEPGRAM_API_KEY manquant dans Cloudflare." }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+
+        const chunks = splitTextIntoChunks(cleanText, 1800);
+        const audioParts = [];
+
+        for (const chunk of chunks) {
+          const dgUrl = `https://api.deepgram.com/v1/speak?model=${encodeURIComponent(model)}&encoding=mp3`;
+          const dgRes = await fetch(dgUrl, {
+            method: "POST",
+            headers: {
+              "Authorization": `Token ${apiKey.trim()}`,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ text: chunk })
+          });
+
+          if (!dgRes.ok) {
+            const errText = await dgRes.text();
+            return new Response(JSON.stringify({ error: errText }), {
+              status: dgRes.status,
+              headers: { "Content-Type": "application/json" }
+            });
+          }
+
+          const partBuffer = await dgRes.arrayBuffer();
+          audioParts.push(new Uint8Array(partBuffer));
+        }
+
+        const mergedMp3 = mergeUint8Arrays(audioParts);
+
+        return new Response(mergedMp3, {
           status: 200,
           headers: {
             "Content-Type": "audio/mpeg",
@@ -51,3 +75,52 @@ export default {
     return env.ASSETS.fetch(request);
   }
 };
+
+function splitTextIntoChunks(text, maxLen) {
+  const chunks = [];
+  let start = 0;
+
+  while (start < text.length) {
+    if (text.length - start <= maxLen) {
+      chunks.push(text.slice(start));
+      break;
+    }
+
+    let end = start + maxLen;
+    const windowText = text.slice(start, end);
+    const lastBreak = Math.max(
+      windowText.lastIndexOf(". "),
+      windowText.lastIndexOf("! "),
+      windowText.lastIndexOf("? "),
+      windowText.lastIndexOf("\n")
+    );
+
+    if (lastBreak > maxLen * 0.5) {
+      end = start + lastBreak + 1;
+    } else {
+      const lastSpace = windowText.lastIndexOf(" ");
+      if (lastSpace > maxLen * 0.5) {
+        end = start + lastSpace;
+      }
+    }
+
+    const piece = text.slice(start, end).trim();
+    if (piece) chunks.push(piece);
+    start = end;
+  }
+
+  return chunks;
+}
+
+function mergeUint8Arrays(arrays) {
+  const totalLength = arrays.reduce((sum, arr) => sum + arr.length, 0);
+  const result = new Uint8Array(totalLength);
+  let offset = 0;
+
+  for (const arr of arrays) {
+    result.set(arr, offset);
+    offset += arr.length;
+  }
+
+  return result;
+}
