@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Studio Narration</title>
+  <title>Studio Narration MP3</title>
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#0f172a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -13,59 +13,87 @@
     body { font-family: -apple-system, sans-serif; background: #0f172a; color: #f8fafc; padding: 20px 16px; max-width: 540px; margin: auto; }
     h1 { color: #38bdf8; font-size: 1.35rem; text-align: center; }
     textarea, select, button { width: 100%; border-radius: 12px; font-size: 16px; margin-bottom: 12px; }
-    textarea { height: 190px; background: #1e293b; color: #fff; border: 1px solid #334155; padding: 12px; }
+    textarea { height: 185px; background: #1e293b; color: #fff; border: 1px solid #334155; padding: 12px; }
     select { background: #1e293b; color: #fff; border: 1px solid #334155; padding: 12px; }
     button { background: #38bdf8; color: #0f172a; font-weight: 700; border: none; padding: 14px; cursor: pointer; }
-    .stop { background: #ef4444; color: #fff; }
-    .hint { font-size: 13px; color: #94a3b8; background: #1e293b; padding: 12px; border-radius: 12px; border: 1px solid #334155; }
+    button:disabled { opacity: 0.5; }
+    .box { display: none; background: #1e293b; padding: 14px; border-radius: 12px; border: 1px solid #334155; margin-top: 10px; }
+    audio { width: 100%; margin-bottom: 12px; }
+    .save { background: #22c55e; color: #0f172a; margin-bottom: 0; }
   </style>
 </head>
 <body>
-  <h1>🎙️ Studio Narration</h1>
-  <textarea id="text" placeholder="Écris ou colle ton texte narratif ici..."></textarea>
-  <select id="voice"></select>
-  <select id="rate">
-    <option value="0.9">Plus lent (0.9x - Narratif)</option>
-    <option value="1" selected>Vitesse normale (1.0x)</option>
-    <option value="1.1">Plus rapide (1.1x)</option>
+  <h1>🎙️ Studio Narration MP3</h1>
+  <textarea id="text" placeholder="Colle ton script narratif ici (max 2000 caractères)..."></textarea>
+
+  <select id="model">
+    <option value="aura-2-agathe-fr">🇫🇷 Agathe (Femme - Naturelle)</option>
+    <option value="aura-2-hector-fr">🇫🇷 Hector (Homme - Narrateur)</option>
+    <option value="aura-2-thalia-en">🇺🇸 Thalia (Anglais - Naturelle)</option>
+    <option value="aura-2-orion-en">🇺🇸 Orion (Anglais - Narrateur)</option>
   </select>
-  <button onclick="speak()">Lire la narration</button>
-  <button class="stop" onclick="stopSpeak()">Arrêter</button>
-  <div class="hint">
-    Astuce iPhone : pour récupérer l'audio dans ton montage sans serveur payant, lance l'<strong>Enregistrement d'écran</strong> de l'iPhone, appuie sur <strong>Lire la narration</strong>, puis extrais l'audio dans ton app de montage.
+
+  <button id="btn" onclick="generateMp3()">Générer l'audio MP3</button>
+
+  <div class="box" id="audioBox">
+    <audio id="player" controls playsinline></audio>
+    <button class="save" onclick="saveMp3()">⬇️ Télécharger / Enregistrer le MP3</button>
   </div>
 
   <script>
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
-    const voiceSelect = document.getElementById("voice");
+    let mp3Blob = null;
 
-    function loadVoices() {
-      const voices = speechSynthesis.getVoices();
-      voiceSelect.innerHTML = "";
-      voices.forEach((v, i) => {
-        const opt = document.createElement("option");
-        opt.value = i;
-        opt.textContent = `${v.lang} — ${v.name}`;
-        if (v.lang.toLowerCase().startsWith("fr") && i === 0) opt.selected = true;
-        voiceSelect.appendChild(opt);
-      });
+    async function generateMp3() {
+      const text = document.getElementById("text").value.trim();
+      if (!text) return alert("Colle d'abord un texte !");
+
+      const btn = document.getElementById("btn");
+      btn.disabled = true;
+      btn.textContent = "Génération en cours...";
+
+      try {
+        const res = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text,
+            model: document.getElementById("model").value
+          })
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || "Erreur Deepgram");
+        }
+
+        mp3Blob = await res.blob();
+        const url = URL.createObjectURL(mp3Blob);
+        const player = document.getElementById("player");
+        player.src = url;
+        document.getElementById("audioBox").style.display = "block";
+        player.play().catch(() => {});
+      } catch (e) {
+        alert("Erreur : " + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Générer l'audio MP3";
+      }
     }
-    loadVoices();
-    speechSynthesis.onvoiceschanged = loadVoices;
 
-    function speak() {
-      const txt = document.getElementById("text").value.trim();
-      if (!txt) return;
-      speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(txt);
-      const voices = speechSynthesis.getVoices();
-      if (voices[voiceSelect.value]) utter.voice = voices[voiceSelect.value];
-      utter.rate = parseFloat(document.getElementById("rate").value);
-      speechSynthesis.speak(utter);
-    }
-
-    function stopSpeak() {
-      speechSynthesis.cancel();
+    async function saveMp3() {
+      if (!mp3Blob) return;
+      const file = new File([mp3Blob], "narration.mp3", { type: "audio/mpeg" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: "narration.mp3" });
+          return;
+        } catch (_) {}
+      }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(mp3Blob);
+      a.download = "narration.mp3";
+      a.click();
     }
   </script>
 </body>
