@@ -12,7 +12,8 @@
     * { box-sizing: border-box; }
     body { font-family: -apple-system, sans-serif; background: #0f172a; color: #f8fafc; padding: 20px 16px; max-width: 540px; margin: auto; }
     h1 { color: #38bdf8; font-size: 1.35rem; text-align: center; }
-    textarea, select, button { width: 100%; border-radius: 12px; font-size: 16px; margin-bottom: 12px; }
+    textarea, select, button, input { width: 100%; border-radius: 12px; font-size: 16px; margin-bottom: 12px; }
+    input { background: #1e293b; color: #fff; border: 1px solid #334155; padding: 12px; }
     textarea { height: 185px; background: #1e293b; color: #fff; border: 1px solid #334155; padding: 12px; }
     select { background: #1e293b; color: #fff; border: 1px solid #334155; padding: 12px; }
     button { background: #38bdf8; color: #0f172a; font-weight: 700; border: none; padding: 14px; cursor: pointer; }
@@ -24,13 +25,13 @@
 </head>
 <body>
   <h1>🎙️ Studio Narration MP3</h1>
+  <input id="file" type="file" accept="video/*,audio/*" />
+  <button id="fileBtn" onclick="fetchTranscript()">Extraire le texte en français</button>
   <textarea id="text" placeholder="Colle ton script narratif ici (max 30 000 caractères)..."></textarea>
 
   <select id="model">
     <option value="aura-2-agathe-fr">🇫🇷 Agathe (Femme - Naturelle)</option>
     <option value="aura-2-hector-fr">🇫🇷 Hector (Homme - Narrateur)</option>
-    <option value="aura-2-thalia-en">🇺🇸 Thalia (Anglais - Naturelle)</option>
-    <option value="aura-2-orion-en">🇺🇸 Orion (Anglais - Narrateur)</option>
   </select>
 
   <button id="btn" onclick="generateMp3()">Générer l'audio MP3</button>
@@ -43,6 +44,30 @@
   <script>
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
     let mp3Blob = null;
+
+    async function fetchTranscript() {
+      const file = document.getElementById("file").files[0];
+      if (!file) return alert("Choisis d'abord une vidéo ou un audio !");
+      if (file.size > 95 * 1024 * 1024) return alert("Fichier trop lourd (95 Mo maximum).");
+      const btn = document.getElementById("fileBtn");
+      btn.disabled = true;
+      btn.textContent = "Extraction en cours...";
+      try {
+        const res = await fetch("/api/transcript", {
+          method: "POST",
+          headers: { "Content-Type": file.type || "application/octet-stream" },
+          body: file
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Erreur d'extraction");
+        document.getElementById("text").value = data.text.slice(0, 30000);
+      } catch (e) {
+        alert("Erreur : " + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Extraire le texte en français";
+      }
+    }
 
     async function generateMp3() {
       const text = document.getElementById("text").value.trim();
