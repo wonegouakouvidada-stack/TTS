@@ -48,7 +48,7 @@
     async function fetchTranscript() {
       const file = document.getElementById("file").files[0];
       if (!file) return alert("Choisis d'abord une vidéo ou un audio !");
-      if (file.size > 95 * 1024 * 1024) return alert("Fichier trop lourd (95 Mo maximum).");
+      if (file.size > 100 * 1000 * 1000) return alert("Fichier trop lourd (100 Mo maximum).");
       const btn = document.getElementById("fileBtn");
       btn.disabled = true;
       btn.textContent = "Extraction en cours...";
